@@ -1,0 +1,10 @@
+f407fire\co_emergency.o: ..\CANopenNode\301\CO_Emergency.c
+f407fire\co_emergency.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+f407fire\co_emergency.o: ../CANopenNode/301/CO_Emergency.h
+f407fire\co_emergency.o: ../CANopenNode/301/CO_driver.h
+f407fire\co_emergency.o: ../CANopenNode/301/CO_config.h
+f407fire\co_emergency.o: ../Port/CO_driver_target.h
+f407fire\co_emergency.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+f407fire\co_emergency.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+f407fire\co_emergency.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+f407fire\co_emergency.o: ../CANopenNode/301/CO_ODinterface.h

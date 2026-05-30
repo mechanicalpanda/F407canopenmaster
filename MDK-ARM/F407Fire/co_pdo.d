@@ -1,0 +1,12 @@
+f407fire\co_pdo.o: ..\CANopenNode\301\CO_PDO.c
+f407fire\co_pdo.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_PDO.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_ODinterface.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_driver.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_config.h
+f407fire\co_pdo.o: ../Port/CO_driver_target.h
+f407fire\co_pdo.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+f407fire\co_pdo.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+f407fire\co_pdo.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_Emergency.h
+f407fire\co_pdo.o: ../CANopenNode/301/CO_SYNC.h

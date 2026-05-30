@@ -52,3 +52,5 @@ f407fire\main.o: ../USB_DEVICE/Target/usbd_conf.h
 f407fire\main.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
 f407fire\main.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdlib.h
 f407fire\main.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+f407fire\main.o: ../App/canopen_task.h
+f407fire\main.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdarg.h

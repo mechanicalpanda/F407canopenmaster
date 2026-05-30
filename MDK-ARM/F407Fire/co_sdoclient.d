@@ -1,0 +1,12 @@
+f407fire\co_sdoclient.o: ..\CANopenNode\301\CO_SDOclient.c
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_SDOclient.h
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_driver.h
+f407fire\co_sdoclient.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_config.h
+f407fire\co_sdoclient.o: ../Port/CO_driver_target.h
+f407fire\co_sdoclient.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stddef.h
+f407fire\co_sdoclient.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdbool.h
+f407fire\co_sdoclient.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_ODinterface.h
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_SDOserver.h
+f407fire\co_sdoclient.o: ../CANopenNode/301/CO_fifo.h
