@@ -109,7 +109,7 @@ int main(void)
   MX_USART1_UART_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
-    /* CAN 滤波器：全部接收 */
+    /* CAN 婊ゆ尝鍣細鍏ㄩ儴鎺ユ敹 */
     CAN_FilterTypeDef filter;
     filter.FilterActivation = ENABLE;
     filter.FilterBank = 14;
@@ -120,6 +120,7 @@ int main(void)
     filter.FilterMaskIdLow = 0;
     filter.FilterMode = CAN_FILTERMODE_IDMASK;
     filter.FilterScale = CAN_FILTERSCALE_32BIT;
+    filter.SlaveStartFilterBank = 14;
     HAL_CAN_ConfigFilter(&hcan2, &filter);
 
     UART_Printf("CAN filter configured\r\n");
@@ -236,8 +237,8 @@ static void MX_CAN2_Init(void)
   hcan2.Init.Prescaler = 6;
   hcan2.Init.Mode = CAN_MODE_NORMAL;
   hcan2.Init.SyncJumpWidth = CAN_SJW_1TQ;
-  hcan2.Init.TimeSeg1 = CAN_BS1_7TQ;
-  hcan2.Init.TimeSeg2 = CAN_BS2_6TQ;
+  hcan2.Init.TimeSeg1 = CAN_BS1_11TQ;
+  hcan2.Init.TimeSeg2 = CAN_BS2_2TQ;
   hcan2.Init.TimeTriggeredMode = DISABLE;
   hcan2.Init.AutoBusOff = ENABLE;
   hcan2.Init.AutoWakeUp = ENABLE;

@@ -1,13 +1,6 @@
-/*
- * CAN module driver for STM32F407 (bxCAN) with HAL — 500kbps.
- */
 #include "CO_driver.h"
 #include "stm32f4xx_hal.h"
 #include <string.h>
-
-extern UART_HandleTypeDef huart1;
-
-static uint16_t rxErrors = 0, txErrors = 0, overflow = 0;
 
 void CO_CANsetConfigurationMode(void* CANptr) {
     HAL_CAN_Stop((CAN_HandleTypeDef*)CANptr);
@@ -16,7 +9,7 @@ void CO_CANsetConfigurationMode(void* CANptr) {
 void CO_CANsetNormalMode(CO_CANmodule_t* CANmodule) {
     CAN_HandleTypeDef* hcan = (CAN_HandleTypeDef*)CANmodule->CANptr;
     HAL_CAN_Start(hcan);
-    HAL_CAN_ActivateNotification(hcan, CAN_IT_RX_FIFO0_MSG_PENDING);
+    HAL_CAN_ActivateNotification(hcan, CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_TX_MAILBOX_EMPTY);
     CANmodule->CANnormal = true;
 }
 
@@ -53,9 +46,7 @@ CO_ReturnError_t CO_CANmodule_init(
         txArray[i].bufferFull = false;
     }
 
-    /* 波特率在 CubeMX MX_CAN2_Init 中配置，这里不操作硬件 */
     (void)CANbitRate;
-
     return CO_ERROR_NO;
 }
 
@@ -111,16 +102,16 @@ CO_ReturnError_t CO_CANsend(CO_CANmodule_t* CANmodule, CO_CANtx_t* buffer) {
 
     CO_LOCK_CAN_SEND(CANmodule);
     if (CANmodule->CANtxCount == 0U) {
-        CANmodule->bufferInhibitFlag = buffer->syncFlag;
-
         CAN_HandleTypeDef* hcan = (CAN_HandleTypeDef*)CANmodule->CANptr;
         CAN_TxHeaderTypeDef txHeader;
+        uint32_t txMailbox;
+
+        CANmodule->bufferInhibitFlag = buffer->syncFlag;
         txHeader.StdId = buffer->ident & 0x07FFU;
         txHeader.IDE   = CAN_ID_STD;
         txHeader.RTR   = (buffer->ident & 0x8000U) ? CAN_RTR_REMOTE : CAN_RTR_DATA;
         txHeader.DLC   = buffer->DLC;
 
-        uint32_t txMailbox;
         if (HAL_CAN_AddTxMessage(hcan, &txHeader, buffer->data, &txMailbox) != HAL_OK) {
             buffer->bufferFull = true;
             CANmodule->CANtxCount++;
@@ -133,31 +124,75 @@ CO_ReturnError_t CO_CANsend(CO_CANmodule_t* CANmodule, CO_CANtx_t* buffer) {
     return err;
 }
 
-void CO_CANclearPendingSyncPDOs(CO_CANmodule_t* CANmodule) { (void)CANmodule; }
+void CO_CANclearPendingSyncPDOs(CO_CANmodule_t* CANmodule) {
+    (void)CANmodule;
+}
 
 void CO_CANmodule_process(CO_CANmodule_t* CANmodule) {
     (void)CANmodule;
 }
 
+void CO_CANtxInterrupt(CO_CANmodule_t* CANmodule) {
+    if (CANmodule == NULL) return;
+
+    CAN_HandleTypeDef* hcan = (CAN_HandleTypeDef*)CANmodule->CANptr;
+    CANmodule->firstCANtxMessage = false;
+    CANmodule->bufferInhibitFlag = false;
+
+    while ((CANmodule->CANtxCount > 0U) && (HAL_CAN_GetTxMailboxesFreeLevel(hcan) > 0U)) {
+        uint16_t i;
+        CO_CANtx_t* buf = &CANmodule->txArray[0];
+        for (i = CANmodule->txSize; i > 0U; i--) {
+            if (buf->bufferFull) {
+                CAN_TxHeaderTypeDef txHeader;
+                uint32_t txMailbox;
+
+                txHeader.StdId = buf->ident & 0x07FFU;
+                txHeader.IDE   = CAN_ID_STD;
+                txHeader.RTR   = (buf->ident & 0x8000U) ? CAN_RTR_REMOTE : CAN_RTR_DATA;
+                txHeader.DLC   = buf->DLC;
+
+                if (HAL_CAN_AddTxMessage(hcan, &txHeader, buf->data, &txMailbox) == HAL_OK) {
+                    buf->bufferFull = false;
+                    CANmodule->CANtxCount--;
+                    CANmodule->bufferInhibitFlag = buf->syncFlag;
+                }
+                return;
+            }
+            buf++;
+        }
+        CANmodule->CANtxCount = 0U;
+    }
+}
+
 void CO_CANinterrupt(CO_CANmodule_t* CANmodule) {
     CAN_HandleTypeDef* hcan = (CAN_HandleTypeDef*)CANmodule->CANptr;
 
-    /* 接收中断 */
-    if ((hcan->Instance->RF0R & CAN_RF0R_FMP0) != 0) {
+    while ((hcan->Instance->RF0R & CAN_RF0R_FMP0) != 0U) {
         uint8_t data[8];
         CAN_RxHeaderTypeDef rxHeader;
-        HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rxHeader, data);
-
         CO_CANrxMsg_t rcvMsg;
-        rcvMsg.ident = rxHeader.StdId;
-        rcvMsg.DLC   = rxHeader.DLC;
-        memcpy(rcvMsg.data, data, 8);
-
-        uint16_t rcvMsgIdent = (uint16_t)rxHeader.StdId;
+        uint16_t rcvMsgIdent;
         bool_t msgMatched = false;
         CO_CANrx_t* buffer = CANmodule->rxArray;
         uint16_t index;
 
+        if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rxHeader, data) != HAL_OK) {
+            break;
+        }
+
+        if (rxHeader.IDE != CAN_ID_STD) {
+            continue;
+        }
+
+        rcvMsg.ident = rxHeader.StdId;
+        if (rxHeader.RTR == CAN_RTR_REMOTE) {
+            rcvMsg.ident |= 0x0800U;
+        }
+        rcvMsg.DLC = rxHeader.DLC;
+        memcpy(rcvMsg.data, data, 8);
+
+        rcvMsgIdent = (uint16_t)rcvMsg.ident;
         for (index = CANmodule->rxSize; index > 0U; index--) {
             if (((rcvMsgIdent ^ buffer->ident) & buffer->mask) == 0U) {
                 msgMatched = true;
@@ -166,41 +201,8 @@ void CO_CANinterrupt(CO_CANmodule_t* CANmodule) {
             buffer++;
         }
 
-        if (msgMatched && (buffer != NULL) && (buffer->CANrx_callback != NULL))
+        if (msgMatched && (buffer != NULL) && (buffer->CANrx_callback != NULL)) {
             buffer->CANrx_callback(buffer->object, (void*)&rcvMsg);
-    }
-
-    /* 发送中断 */
-    if ((hcan->Instance->TSR & (CAN_TSR_RQCP0 | CAN_TSR_RQCP1 | CAN_TSR_RQCP2)) != 0) {
-        if (hcan->Instance->TSR & CAN_TSR_RQCP0) hcan->Instance->TSR |= CAN_TSR_RQCP0;
-        if (hcan->Instance->TSR & CAN_TSR_RQCP1) hcan->Instance->TSR |= CAN_TSR_RQCP1;
-        if (hcan->Instance->TSR & CAN_TSR_RQCP2) hcan->Instance->TSR |= CAN_TSR_RQCP2;
-
-        CANmodule->firstCANtxMessage = false;
-        CANmodule->bufferInhibitFlag = false;
-
-        if (CANmodule->CANtxCount > 0U) {
-            uint16_t i;
-            CO_CANtx_t* buf = &CANmodule->txArray[0];
-            for (i = CANmodule->txSize; i > 0U; i--) {
-                if (buf->bufferFull) {
-                    buf->bufferFull = false;
-                    CANmodule->CANtxCount--;
-
-                    CAN_TxHeaderTypeDef txHeader;
-                    txHeader.StdId = buf->ident & 0x07FFU;
-                    txHeader.IDE   = CAN_ID_STD;
-                    txHeader.RTR   = (buf->ident & 0x8000U) ? CAN_RTR_REMOTE : CAN_RTR_DATA;
-                    txHeader.DLC   = buf->DLC;
-
-                    uint32_t txMailbox;
-                    HAL_CAN_AddTxMessage(hcan, &txHeader, buf->data, &txMailbox);
-                    CANmodule->bufferInhibitFlag = buf->syncFlag;
-                    break;
-                }
-                buf++;
-            }
-            if (i == 0U) CANmodule->CANtxCount = 0U;
         }
     }
 }

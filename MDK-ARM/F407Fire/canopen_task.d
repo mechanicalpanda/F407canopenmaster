@@ -15,6 +15,7 @@ f407fire\canopen_task.o: ../CANopenNode/301/CO_SDOclient.h
 f407fire\canopen_task.o: ../CANopenNode/301/CO_fifo.h
 f407fire\canopen_task.o: ../CANopenNode/OD.h
 f407fire\canopen_task.o: ..\App\canopen_task.h
+f407fire\canopen_task.o: ../Port/CO_driver_STM32.h
 f407fire\canopen_task.o: ..\App\sdo_client.h
 f407fire\canopen_task.o: ..\App\cia402.h
 f407fire\canopen_task.o: ../Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.h
