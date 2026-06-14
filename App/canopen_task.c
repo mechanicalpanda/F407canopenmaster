@@ -23,8 +23,21 @@ extern void UART_Printf(const char *fmt, ...);
 #define CANOPEN_TARGET_VELOCITY_INDEX 0x60FFU
 #define CANOPEN_TARGET_VELOCITY_SUBIDX 0U
 #define USB_CMD_LINE_MAX 96U
+#define CANOPEN_FAULT_MONITOR_PERIOD_MS 500U
 
 CO_t *CO = NULL;
+
+typedef struct {
+    uint16_t status_word;
+    uint8_t error_register;
+    uint8_t error_history_count;
+    uint32_t latest_error;
+} CANopenFaultStatus_t;
+
+static uint8_t fault_monitor_had_fault = 0U;
+static uint16_t fault_monitor_last_status = 0U;
+static uint8_t fault_monitor_last_error_register = 0U;
+static uint32_t fault_monitor_last_error = 0U;
 
 static void CANopen_HeartbeatTimeoutCallback(uint8_t nodeId, uint8_t idx, void *object) {
     (void)object;
@@ -135,11 +148,77 @@ static void USB_SendHelp(void) {
     USB_Printf("CMD:\r\n");
     USB_Printf("  VEL <i32>\r\n");
     USB_Printf("  READ\r\n");
-    USB_Printf("  ENABLE | STOP | FAULTRESET\r\n");
+    USB_Printf("  ENABLE | STOP | FAULTRESET | FAULT?\r\n");
     USB_Printf("  CW <u16> | MODE <i8>\r\n");
     USB_Printf("  SDOR <index> [sub]\r\n");
     USB_Printf("  SDOW <index> <i8|u8|i16|u16|i32|u32> <value> [sub]\r\n");
     USB_Printf("  NMT OP|PRE|STOP|RESETCOMM|RESETNODE\r\n");
+}
+
+static const char *CANopen_FaultNameFromEmergency(uint16_t error_code, uint8_t error_bit) {
+    if (error_code == 0x2310U || error_bit == 0x30U) return "overcurrent";
+    if (error_code == 0x3210U || error_bit == 0x31U) return "overvoltage";
+    if (error_code == 0x3220U || error_bit == 0x32U) return "undervoltage";
+    if (error_code == 0x4210U || error_bit == 0x33U) return "overtemperature";
+    if (error_code == 0x7300U || error_bit == 0x34U) return "encoder";
+    if (error_code == 0xFF10U || error_bit == 0x35U) return "speed_feedback";
+    if (error_code == 0U) return "none";
+    return "unknown";
+}
+
+static int CANopen_ReadFaultStatus(CANopenFaultStatus_t *status) {
+    uint32_t value = 0U;
+    int ret;
+
+    if (status == NULL) {
+        return -1;
+    }
+
+    memset(status, 0, sizeof(*status));
+
+    ret = SDO_Read_U16(CANOPEN_TARGET_NODE_ID, 0x6041U, 0U, &status->status_word);
+    if (ret != 0) return ret;
+
+    ret = SDO_Read_U8(CANOPEN_TARGET_NODE_ID, 0x1001U, 0U, &status->error_register);
+    if (ret != 0) return ret;
+
+    ret = SDO_Read_U8(CANOPEN_TARGET_NODE_ID, 0x1003U, 0U, &status->error_history_count);
+    if (ret != 0) return ret;
+
+    if (status->error_history_count != 0U) {
+        ret = SDO_Read_U32(CANOPEN_TARGET_NODE_ID, 0x1003U, 1U, &value);
+        if (ret != 0) return ret;
+        status->latest_error = value;
+    }
+
+    return 0;
+}
+
+static void CANopen_PrintFaultStatus(const char *prefix, const CANopenFaultStatus_t *status, int ret) {
+    uint16_t error_code;
+    uint8_t error_register;
+    uint8_t error_bit;
+    const char *name;
+
+    if (ret != 0 || status == NULL) {
+        USB_Printf("%s node=%u read failed ret=%d\r\n", prefix, CANOPEN_TARGET_NODE_ID, ret);
+        UART_Printf("%s node=%u read failed ret=%d\r\n", prefix, CANOPEN_TARGET_NODE_ID, ret);
+        return;
+    }
+
+    error_code = (uint16_t)(status->latest_error & 0xFFFFU);
+    error_register = (uint8_t)((status->latest_error >> 16) & 0xFFU);
+    error_bit = (uint8_t)((status->latest_error >> 24) & 0xFFU);
+    name = CANopen_FaultNameFromEmergency(error_code, error_bit);
+
+    USB_Printf("%s node=%u SW=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
+               prefix, CANOPEN_TARGET_NODE_ID,
+               status->status_word, status->error_register, status->error_history_count,
+               (unsigned long)status->latest_error, error_code, error_register, error_bit, name);
+    UART_Printf("%s node=%u SW=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
+                prefix, CANOPEN_TARGET_NODE_ID,
+                status->status_word, status->error_register, status->error_history_count,
+                (unsigned long)status->latest_error, error_code, error_register, error_bit, name);
 }
 
 static void USB_HandleVelCommand(char *args) {
@@ -183,6 +262,26 @@ static void USB_WriteControlword(uint16_t control_word, const char *name) {
 
     USB_Printf("%s %s 0x%04X ret=%d\r\n", ret == 0 ? "OK" : "ERR", name, control_word, ret);
     UART_Printf("USB CMD %s 0x%04X ret=%d\r\n", name, control_word, ret);
+}
+
+static void USB_FaultReset(void) {
+    int ret_reset;
+    int ret_shutdown;
+
+    ret_reset = SDO_Write_U16(CANOPEN_TARGET_NODE_ID, 0x6040U, 0U, 0x0080U);
+    osDelay(20);
+    ret_shutdown = SDO_Write_U16(CANOPEN_TARGET_NODE_ID, 0x6040U, 0U, 0x0006U);
+
+    USB_Printf("%s FAULTRESET reset_ret=%d shutdown_ret=%d\r\n",
+               (ret_reset == 0 && ret_shutdown == 0) ? "OK" : "ERR",
+               ret_reset, ret_shutdown);
+    UART_Printf("USB CMD FAULTRESET reset_ret=%d shutdown_ret=%d\r\n", ret_reset, ret_shutdown);
+}
+
+static void USB_HandleFaultQuery(void) {
+    CANopenFaultStatus_t status;
+    int ret = CANopen_ReadFaultStatus(&status);
+    CANopen_PrintFaultStatus("FAULT", &status, ret);
 }
 
 static void USB_HandleControlwordCommand(char *args) {
@@ -332,7 +431,9 @@ static void USB_HandleCommand(char *line) {
     } else if (strcmp(cmd, "STOP") == 0) {
         USB_WriteControlword(0x0006U, "STOP");
     } else if (strcmp(cmd, "FAULTRESET") == 0 || strcmp(cmd, "RESETFAULT") == 0) {
-        USB_WriteControlword(0x0080U, "FAULTRESET");
+        USB_FaultReset();
+    } else if (strcmp(cmd, "FAULT?") == 0 || strcmp(cmd, "FAULT") == 0) {
+        USB_HandleFaultQuery();
     } else if (strcmp(cmd, "CW") == 0) {
         USB_HandleControlwordCommand(args);
     } else if (strcmp(cmd, "MODE") == 0) {
@@ -348,6 +449,39 @@ static void USB_HandleCommand(char *line) {
     } else {
         USB_Printf("ERR unknown command: %s\r\n", cmd);
     }
+}
+
+static void CANopen_MonitorFaultStatus(void) {
+    CANopenFaultStatus_t status;
+    uint8_t has_fault;
+    int ret = CANopen_ReadFaultStatus(&status);
+
+    if (ret != 0) {
+        return;
+    }
+
+    has_fault = ((status.status_word & 0x0008U) != 0U ||
+                 status.error_register != 0U ||
+                 status.latest_error != 0U) ? 1U : 0U;
+
+    if (has_fault != 0U) {
+        if (fault_monitor_had_fault == 0U ||
+            fault_monitor_last_status != status.status_word ||
+            fault_monitor_last_error_register != status.error_register ||
+            fault_monitor_last_error != status.latest_error) {
+            CANopen_PrintFaultStatus("FAULTMON", &status, ret);
+        }
+    } else if (fault_monitor_had_fault != 0U) {
+        USB_Printf("FAULTMON node=%u cleared SW=0x%04X ER=0x%02X\r\n",
+                   CANOPEN_TARGET_NODE_ID, status.status_word, status.error_register);
+        UART_Printf("FAULTMON node=%u cleared SW=0x%04X ER=0x%02X\r\n",
+                    CANOPEN_TARGET_NODE_ID, status.status_word, status.error_register);
+    }
+
+    fault_monitor_had_fault = has_fault;
+    fault_monitor_last_status = status.status_word;
+    fault_monitor_last_error_register = status.error_register;
+    fault_monitor_last_error = status.latest_error;
 }
 
 static void CANopen_ProcessUsbCdc(void) {
@@ -456,6 +590,7 @@ static void CANopen_Init(void) {
 
 void CANopen_Task(void *argument) {
     uint32_t timerNext = 0;
+    uint32_t lastFaultMonitorTick = 0U;
 
     (void)argument;
     CANopen_Init();
@@ -482,6 +617,10 @@ void CANopen_Task(void *argument) {
 
         CO_process(CO, false, diff_us, &timerNext);
         CANopen_ProcessUsbCdc();
+        if ((now - lastFaultMonitorTick) >= CANOPEN_FAULT_MONITOR_PERIOD_MS) {
+            lastFaultMonitorTick = now;
+            CANopen_MonitorFaultStatus();
+        }
 
         osDelay(1);
     }
