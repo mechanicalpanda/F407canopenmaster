@@ -29,6 +29,7 @@ CO_t *CO = NULL;
 
 typedef struct {
     uint16_t status_word;
+    uint16_t error_code;
     uint8_t error_register;
     uint8_t error_history_count;
     uint32_t latest_error;
@@ -36,6 +37,7 @@ typedef struct {
 
 static uint8_t fault_monitor_had_fault = 0U;
 static uint16_t fault_monitor_last_status = 0U;
+static uint16_t fault_monitor_last_error_code = 0U;
 static uint8_t fault_monitor_last_error_register = 0U;
 static uint32_t fault_monitor_last_error = 0U;
 
@@ -179,6 +181,9 @@ static int CANopen_ReadFaultStatus(CANopenFaultStatus_t *status) {
     ret = SDO_Read_U16(CANOPEN_TARGET_NODE_ID, 0x6041U, 0U, &status->status_word);
     if (ret != 0) return ret;
 
+    ret = SDO_Read_U16(CANOPEN_TARGET_NODE_ID, 0x603FU, 0U, &status->error_code);
+    if (ret != 0) return ret;
+
     ret = SDO_Read_U8(CANOPEN_TARGET_NODE_ID, 0x1001U, 0U, &status->error_register);
     if (ret != 0) return ret;
 
@@ -211,13 +216,13 @@ static void CANopen_PrintFaultStatus(const char *prefix, const CANopenFaultStatu
     error_bit = (uint8_t)((status->latest_error >> 24) & 0xFFU);
     name = CANopen_FaultNameFromEmergency(error_code, error_bit);
 
-    USB_Printf("%s node=%u SW=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
+    USB_Printf("%s node=%u SW=0x%04X 603F=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
                prefix, CANOPEN_TARGET_NODE_ID,
-               status->status_word, status->error_register, status->error_history_count,
+               status->status_word, status->error_code, status->error_register, status->error_history_count,
                (unsigned long)status->latest_error, error_code, error_register, error_bit, name);
-    UART_Printf("%s node=%u SW=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
+    UART_Printf("%s node=%u SW=0x%04X 603F=0x%04X ER=0x%02X Hist=%u Latest=0x%08lX Code=0x%04X Reg=0x%02X Bit=0x%02X %s\r\n",
                 prefix, CANOPEN_TARGET_NODE_ID,
-                status->status_word, status->error_register, status->error_history_count,
+                status->status_word, status->error_code, status->error_register, status->error_history_count,
                 (unsigned long)status->latest_error, error_code, error_register, error_bit, name);
 }
 
@@ -467,6 +472,7 @@ static void CANopen_MonitorFaultStatus(void) {
     if (has_fault != 0U) {
         if (fault_monitor_had_fault == 0U ||
             fault_monitor_last_status != status.status_word ||
+            fault_monitor_last_error_code != status.error_code ||
             fault_monitor_last_error_register != status.error_register ||
             fault_monitor_last_error != status.latest_error) {
             CANopen_PrintFaultStatus("FAULTMON", &status, ret);
@@ -480,6 +486,7 @@ static void CANopen_MonitorFaultStatus(void) {
 
     fault_monitor_had_fault = has_fault;
     fault_monitor_last_status = status.status_word;
+    fault_monitor_last_error_code = status.error_code;
     fault_monitor_last_error_register = status.error_register;
     fault_monitor_last_error = status.latest_error;
 }
