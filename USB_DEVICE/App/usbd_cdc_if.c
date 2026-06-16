@@ -22,6 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include <string.h>
 
 /* USER CODE END INCLUDE */
 
@@ -62,6 +63,7 @@
   */
 
 /* USER CODE BEGIN PRIVATE_DEFINES */
+#define USB_CDC_RX_BUFFER_SIZE 512U
 /* USER CODE END PRIVATE_DEFINES */
 
 /**
@@ -94,6 +96,9 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
+static uint8_t usbCdcRxBuffer[USB_CDC_RX_BUFFER_SIZE];
+static volatile uint16_t usbCdcRxHead = 0U;
+static volatile uint16_t usbCdcRxTail = 0U;
 
 /* USER CODE END PRIVATE_VARIABLES */
 
@@ -128,6 +133,7 @@ static int8_t CDC_Receive_FS(uint8_t* pbuf, uint32_t *Len);
 static int8_t CDC_TransmitCplt_FS(uint8_t *pbuf, uint32_t *Len, uint8_t epnum);
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_DECLARATION */
+static void USB_CDC_PushRxData(const uint8_t *data, uint32_t len);
 
 /* USER CODE END PRIVATE_FUNCTIONS_DECLARATION */
 
@@ -261,6 +267,7 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  USB_CDC_PushRxData(Buf, *Len);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);
@@ -283,8 +290,18 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
-  if (hcdc->TxState != 0){
+  if (hcdc == NULL) {
+    return USBD_FAIL;
+  }
+  if (hcdc->TxState != 0U) {
     return USBD_BUSY;
+  }
+  if (Len > APP_TX_DATA_SIZE) {
+    return USBD_FAIL;
+  }
+  if (Buf != UserTxBufferFS) {
+    memcpy(UserTxBufferFS, Buf, Len);
+    Buf = UserTxBufferFS;
   }
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
   result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
@@ -316,6 +333,60 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+static void USB_CDC_PushRxData(const uint8_t *data, uint32_t len)
+{
+  for (uint32_t i = 0U; i < len; i++) {
+    uint16_t next = (uint16_t)((usbCdcRxHead + 1U) % USB_CDC_RX_BUFFER_SIZE);
+    if (next == usbCdcRxTail) {
+      break;
+    }
+    usbCdcRxBuffer[usbCdcRxHead] = data[i];
+    usbCdcRxHead = next;
+  }
+}
+
+uint16_t USB_CDC_Available(void)
+{
+  uint16_t head = usbCdcRxHead;
+  uint16_t tail = usbCdcRxTail;
+
+  if (head >= tail) {
+    return (uint16_t)(head - tail);
+  }
+  return (uint16_t)(USB_CDC_RX_BUFFER_SIZE - tail + head);
+}
+
+uint16_t USB_CDC_Read(uint8_t *buf, uint16_t maxLen)
+{
+  uint16_t count = 0U;
+
+  if (buf == NULL) {
+    return 0U;
+  }
+
+  while ((count < maxLen) && (usbCdcRxTail != usbCdcRxHead)) {
+    buf[count++] = usbCdcRxBuffer[usbCdcRxTail];
+    usbCdcRxTail = (uint16_t)((usbCdcRxTail + 1U) % USB_CDC_RX_BUFFER_SIZE);
+  }
+
+  return count;
+}
+
+uint8_t USB_CDC_Write(const uint8_t *buf, uint16_t len)
+{
+  if ((buf == NULL) || (len == 0U)) {
+    return USBD_OK;
+  }
+  return CDC_Transmit_FS((uint8_t*)buf, len);
+}
+
+uint8_t USB_CDC_WriteString(const char *str)
+{
+  if (str == NULL) {
+    return USBD_OK;
+  }
+  return USB_CDC_Write((const uint8_t*)str, (uint16_t)strlen(str));
+}
 
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 

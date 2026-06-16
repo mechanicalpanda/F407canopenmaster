@@ -108,6 +108,7 @@ int main(void)
   MX_CAN2_Init();
   MX_USART1_UART_Init();
   MX_TIM4_Init();
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
     /* CAN 婊ゆ尝鍣細鍏ㄩ儴鎺ユ敹 */
     CAN_FilterTypeDef filter;

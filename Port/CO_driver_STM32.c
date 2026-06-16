@@ -2,6 +2,12 @@
 #include "stm32f4xx_hal.h"
 #include <string.h>
 
+__weak void CO_CANrxUserHook(uint16_t ident, uint8_t dlc, const uint8_t *data) {
+    (void)ident;
+    (void)dlc;
+    (void)data;
+}
+
 void CO_CANsetConfigurationMode(void* CANptr) {
     HAL_CAN_Stop((CAN_HandleTypeDef*)CANptr);
 }
@@ -191,6 +197,7 @@ void CO_CANinterrupt(CO_CANmodule_t* CANmodule) {
         }
         rcvMsg.DLC = rxHeader.DLC;
         memcpy(rcvMsg.data, data, 8);
+        CO_CANrxUserHook((uint16_t)rxHeader.StdId, (uint8_t)rxHeader.DLC, data);
 
         rcvMsgIdent = (uint16_t)rcvMsg.ident;
         for (index = CANmodule->rxSize; index > 0U; index--) {

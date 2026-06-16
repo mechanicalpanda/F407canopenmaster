@@ -16,6 +16,11 @@
 #if OD_CNT_NMT != 1
 #error OD_CNT_NMT from OD.h not correct!
 #endif
+#if !defined OD_CNT_HB_CONS
+#define OD_CNT_HB_CONS 0
+#define OD_CNT_ARR_1016 0
+#define OD_ENTRY_H1016 NULL
+#endif
 #if OD_CNT_HB_PROD != 1
 #error OD_CNT_HB_PROD from OD.h not correct!
 #endif
@@ -41,13 +46,15 @@
 #endif
 
 #define CO_RX_CNT_NMT_SLV 1
+#define CO_RX_CNT_HB_CONS OD_CNT_ARR_1016
 #define CO_TX_CNT_NMT_MST 1
 #define CO_TX_CNT_HB_PROD 1
 #define CO_RX_CNT_EM_CONS 0
 #define CO_TX_CNT_EM_PROD 1
 
 #define CO_RX_IDX_NMT_SLV  0U
-#define CO_RX_IDX_EM_CONS  1U
+#define CO_RX_IDX_HB_CONS  (CO_RX_IDX_NMT_SLV + CO_RX_CNT_NMT_SLV)
+#define CO_RX_IDX_EM_CONS  (CO_RX_IDX_HB_CONS + CO_RX_CNT_HB_CONS)
 #define CO_RX_IDX_SDO_SRV  (CO_RX_IDX_EM_CONS + 1U)
 #define CO_RX_IDX_SDO_CLI  (CO_RX_IDX_SDO_SRV + OD_CNT_SDO_SRV)
 #define CO_CNT_ALL_RX_MSGS (CO_RX_IDX_SDO_CLI + OD_CNT_SDO_CLI)
@@ -79,6 +86,10 @@ CO_t* CO_new(CO_config_t* config, uint32_t* heapMemoryUsed) {
         CO_alloc_break_on_fail(co, 1U, sizeof(*co));
         if (CO_GET_CNT(NMT) == 1U)
             CO_alloc_break_on_fail(co->NMT, 1, sizeof(*co->NMT));
+        if (CO_GET_CNT(HB_CONS) == 1U) {
+            CO_alloc_break_on_fail(co->HBcons, 1, sizeof(*co->HBcons));
+            CO_alloc_break_on_fail(co->HBconsNode, CO_GET_CNT(ARR_1016), sizeof(*co->HBconsNode));
+        }
         if (CO_GET_CNT(EM) == 1U) {
             CO_alloc_break_on_fail(co->em, 1, sizeof(*co->em));
             CO_alloc_break_on_fail(co->em_fifo, 9, sizeof(*co->em_fifo));
@@ -105,6 +116,7 @@ void CO_delete(CO_t* co) {
     CO_CANmodule_disable(co->CANmodule);
     CO_free(co->CANtx); CO_free(co->CANrx); CO_free(co->CANmodule);
     CO_free(co->SDOserver); CO_free(co->SDOclient);
+    CO_free(co->HBconsNode); CO_free(co->HBcons);
     CO_free(co->em_fifo); CO_free(co->em);
     CO_free(co->NMT); CO_free(co);
 }
@@ -145,6 +157,12 @@ CO_ReturnError_t CO_CANopenInit(CO_t* co, CO_NMT_t* NMT, CO_EM_t* em, OD_t* od,
             co->CANmodule, CO_GET_CO(TX_IDX_HB_PROD), CO_CAN_ID_HEARTBEAT + nodeId, errInfo);
         if (err) return err;
     }
+    if (CO_GET_CNT(HB_CONS) == 1U) {
+        err = CO_HBconsumer_init(co->HBcons, co->em, co->HBconsNode, CO_GET_CNT(ARR_1016),
+            OD_GET(H1016, OD_H1016_CONSUMER_HB_TIME),
+            co->CANmodule, CO_GET_CO(RX_IDX_HB_CONS), errInfo);
+        if (err) return err;
+    }
     if (CO_GET_CNT(SDO_SRV) > 0U) {
         OD_entry_t* p = OD_GET(H1200, OD_H1200_SDO_SERVER_1_PARAM);
         for (uint16_t i = 0; i < CO_GET_CNT(SDO_SRV); i++, p++) {
@@ -181,6 +199,8 @@ CO_NMT_reset_cmd_t CO_process(CO_t* co, bool_t enableGateway, uint32_t timeDiffe
     bool_t NMTisPreOrOperational = (NMTstate == CO_NMT_PRE_OPERATIONAL) || (NMTstate == CO_NMT_OPERATIONAL);
     CO_CANmodule_process(co->CANmodule);
     if (co->nodeIdUnconfigured) return reset;
+    if (CO_GET_CNT(HB_CONS) == 1U)
+        CO_HBconsumer_process(co->HBcons, NMTisPreOrOperational, timeDifference_us, timerNext_us);
     if (CO_GET_CNT(EM) == 1U)
         CO_EM_process(co->em, NMTisPreOrOperational, timeDifference_us, timerNext_us);
     if (CO_GET_CNT(NMT) == 1U)

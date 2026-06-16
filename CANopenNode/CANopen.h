@@ -8,6 +8,7 @@
 #include "301/CO_driver.h"
 #include "301/CO_ODinterface.h"
 #include "301/CO_NMT_Heartbeat.h"
+#include "301/CO_HBconsumer.h"
 #include "301/CO_Emergency.h"
 #include "301/CO_SDOserver.h"
 #include "301/CO_SDOclient.h"
@@ -20,6 +21,9 @@ extern "C" {
 typedef struct {
     uint8_t CNT_NMT;
     OD_entry_t* ENTRY_H1017;
+    uint8_t CNT_HB_CONS;
+    uint8_t CNT_ARR_1016;
+    OD_entry_t* ENTRY_H1016;
     uint8_t CNT_EM;
     const OD_entry_t* ENTRY_H1001;
     OD_entry_t* ENTRY_H1014;
@@ -49,6 +53,8 @@ typedef struct {
     uint16_t CNT_ALL_TX_MSGS;
 #endif
     CO_NMT_t* NMT;
+    CO_HBconsumer_t* HBcons;
+    CO_HBconsNode_t* HBconsNode;
     CO_EM_t* em;
     CO_EM_fifo_t* em_fifo;
     CO_SDOserver_t* SDOserver;

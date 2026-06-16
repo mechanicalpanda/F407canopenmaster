@@ -106,7 +106,10 @@ extern USBD_CDC_ItfTypeDef USBD_Interface_fops_FS;
   */
 
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
-
+uint16_t USB_CDC_Available(void);
+uint16_t USB_CDC_Read(uint8_t *buf, uint16_t maxLen);
+uint8_t USB_CDC_Write(const uint8_t *buf, uint16_t len);
+uint8_t USB_CDC_WriteString(const char *str);
 /* USER CODE BEGIN EXPORTED_FUNCTIONS */
 
 /* USER CODE END EXPORTED_FUNCTIONS */
